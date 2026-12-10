@@ -2,18 +2,22 @@ package ui
 
 import (
 	"bytes"
-	"io"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
 
-type nopWriteCloser struct {
-	io.Writer
-}
+func newTestUI(level Level) (*ui, *bytes.Buffer) {
+	buf := new(bytes.Buffer)
+	u := &ui{
+		shared: &shared{
+			writer: buf,
+			level:  level,
+		},
+	}
 
-func (w *nopWriteCloser) Close() error {
-	return nil
+	return u, buf
 }
 
 func TestNew(t *testing.T) {
@@ -22,8 +26,12 @@ func TestNew(t *testing.T) {
 		level Level
 	}{
 		{
-			name:  "Info",
-			level: Info,
+			name:  "Zero",
+			level: 0,
+		},
+		{
+			name:  "Two",
+			level: 2,
 		},
 	}
 
@@ -36,288 +44,155 @@ func TestNew(t *testing.T) {
 			assert.True(t, ok)
 			assert.Equal(t, tc.level, uu.level)
 			assert.NotNil(t, uu.writer)
-			assert.NotNil(t, uu.errorWriter)
+			assert.Equal(t, Level(0), uu.v)
+			assert.Nil(t, uu.style)
 		})
 	}
+}
+
+func TestUI_Level(t *testing.T) {
+	tests := []struct {
+		name  string
+		level Level
+	}{
+		{
+			name:  "Zero",
+			level: 0,
+		},
+		{
+			name:  "Two",
+			level: 2,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			u, _ := newTestUI(tc.level)
+
+			assert.Equal(t, tc.level, u.Level())
+			assert.Equal(t, tc.level, u.V(5).Style(Red).Level())
+		})
+	}
+}
+
+func TestUI_V(t *testing.T) {
+	u, _ := newTestUI(0)
+	styled := u.Style(Red)
+
+	v := styled.V(2).(*ui)
+
+	assert.Same(t, u.shared, v.shared)
+	assert.Equal(t, Level(2), v.v)
+	assert.Equal(t, Red, v.style)
+	assert.Equal(t, Level(0), styled.(*ui).v)
+}
+
+func TestUI_Style(t *testing.T) {
+	u, _ := newTestUI(0)
+	verbose := u.V(2)
+
+	s := verbose.Style(Red).(*ui)
+
+	assert.Same(t, u.shared, s.shared)
+	assert.Equal(t, Level(2), s.v)
+	assert.Equal(t, Red, s.style)
+	assert.Nil(t, verbose.(*ui).style)
 }
 
 func TestUI_Printf(t *testing.T) {
 	tests := []struct {
 		name           string
-		format         string
-		args           []any
-		expectedOutput string
-	}{
-		{
-			name:           "OK",
-			format:         "Hello, %s!",
-			args:           []any{"World"},
-			expectedOutput: "Hello, World!\n",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			buf := new(bytes.Buffer)
-			u := &ui{
-				writer: &nopWriteCloser{Writer: buf},
-			}
-
-			u.Printf(tc.format, tc.args...)
-
-			out, err := io.ReadAll(buf)
-			assert.NoError(t, err)
-			assert.Equal(t, tc.expectedOutput, string(out))
-		})
-	}
-}
-
-func TestUI_GetLevel(t *testing.T) {
-	tests := []struct {
-		name  string
-		level Level
-	}{
-		{
-			name:  "Debug",
-			level: Debug,
-		},
-		{
-			name:  "Info",
-			level: Info,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			u := &ui{level: tc.level}
-			level := u.GetLevel()
-
-			assert.Equal(t, tc.level, level)
-		})
-	}
-}
-
-func TestUI_SetLevel(t *testing.T) {
-	tests := []struct {
-		name  string
-		level Level
-	}{
-		{
-			name:  "Debug",
-			level: Debug,
-		},
-		{
-			name:  "Info",
-			level: Info,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			u := &ui{}
-			u.SetLevel(tc.level)
-
-			assert.Equal(t, tc.level, u.level)
-		})
-	}
-}
-
-func TestUI_Tracef(t *testing.T) {
-	tests := []struct {
-		name           string
+		level          Level
+		v              Level
 		style          Style
 		format         string
 		args           []any
 		expectedOutput string
 	}{
 		{
-			name:           "OK_Blue",
+			name:           "Plain",
+			level:          0,
+			v:              0,
+			format:         "Hello, %s!",
+			args:           []any{"World"},
+			expectedOutput: "Hello, World!\n",
+		},
+		{
+			name:           "Styled",
+			level:          0,
+			v:              0,
 			style:          Blue,
 			format:         "Hello, %s!",
 			args:           []any{"World"},
 			expectedOutput: "\x1b[34mHello, World!\x1b[0m\n",
 		},
 		{
-			name:           "OK_Mix",
+			name:           "MixStyle",
+			level:          0,
+			v:              0,
 			style:          Style{BgYellow, FgMagenta, Bold, BlinkSlow},
 			format:         "Hello, %s!",
 			args:           []any{"World"},
 			expectedOutput: "\x1b[43;35;1;5mHello, World!\x1b[0m\n",
 		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			buf := new(bytes.Buffer)
-			u := &ui{
-				writer: &nopWriteCloser{Writer: buf},
-			}
-
-			u.Tracef(tc.style, tc.format, tc.args...)
-
-			out, err := io.ReadAll(buf)
-			assert.NoError(t, err)
-			assert.Equal(t, tc.expectedOutput, string(out))
-		})
-	}
-}
-
-func TestUI_Debugf(t *testing.T) {
-	tests := []struct {
-		name           string
-		style          Style
-		format         string
-		args           []any
-		expectedOutput string
-	}{
 		{
-			name:           "OK_Cyan",
-			style:          Cyan,
+			name:           "VerbosityBelowLevel",
+			level:          2,
+			v:              1,
 			format:         "Hello, %s!",
 			args:           []any{"World"},
-			expectedOutput: "\x1b[36mHello, World!\x1b[0m\n",
+			expectedOutput: "Hello, World!\n",
 		},
 		{
-			name:           "OK_Mix",
-			style:          Style{BgYellow, FgMagenta, Bold, BlinkSlow},
-			format:         "Hello, %s!",
-			args:           []any{"World"},
-			expectedOutput: "\x1b[43;35;1;5mHello, World!\x1b[0m\n",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			buf := new(bytes.Buffer)
-			u := &ui{
-				writer: &nopWriteCloser{Writer: buf},
-			}
-
-			u.Debugf(tc.style, tc.format, tc.args...)
-
-			out, err := io.ReadAll(buf)
-			assert.NoError(t, err)
-			assert.Equal(t, tc.expectedOutput, string(out))
-		})
-	}
-}
-
-func TestUI_Infof(t *testing.T) {
-	tests := []struct {
-		name           string
-		style          Style
-		format         string
-		args           []any
-		expectedOutput string
-	}{
-		{
-			name:           "OK_Green",
+			name:           "VerbosityAtLevel",
+			level:          2,
+			v:              2,
 			style:          Green,
 			format:         "Hello, %s!",
 			args:           []any{"World"},
 			expectedOutput: "\x1b[32mHello, World!\x1b[0m\n",
 		},
 		{
-			name:           "OK_Mix",
-			style:          Style{BgYellow, FgMagenta, Bold, BlinkSlow},
+			name:           "VerbosityAboveLevel",
+			level:          1,
+			v:              2,
 			format:         "Hello, %s!",
 			args:           []any{"World"},
-			expectedOutput: "\x1b[43;35;1;5mHello, World!\x1b[0m\n",
+			expectedOutput: "",
+		},
+		{
+			name:           "Silenced",
+			level:          -1,
+			v:              0,
+			format:         "Hello, %s!",
+			args:           []any{"World"},
+			expectedOutput: "",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			buf := new(bytes.Buffer)
-			u := &ui{
-				writer: &nopWriteCloser{Writer: buf},
-			}
+			u, buf := newTestUI(tc.level)
 
-			u.Infof(tc.style, tc.format, tc.args...)
+			u.V(tc.v).Style(tc.style).Printf(tc.format, tc.args...)
 
-			out, err := io.ReadAll(buf)
-			assert.NoError(t, err)
-			assert.Equal(t, tc.expectedOutput, string(out))
+			assert.Equal(t, tc.expectedOutput, buf.String())
 		})
 	}
 }
 
-func TestUI_Warnf(t *testing.T) {
-	tests := []struct {
-		name           string
-		style          Style
-		format         string
-		args           []any
-		expectedOutput string
-	}{
-		{
-			name:           "OK_Yellow",
-			style:          Yellow,
-			format:         "Hello, %s!",
-			args:           []any{"World"},
-			expectedOutput: "\x1b[33mHello, World!\x1b[0m\n",
-		},
-		{
-			name:           "OK_Mix",
-			style:          Style{BgYellow, FgMagenta, Bold, BlinkSlow},
-			format:         "Hello, %s!",
-			args:           []any{"World"},
-			expectedOutput: "\x1b[43;35;1;5mHello, World!\x1b[0m\n",
-		},
+func TestUI_Concurrent(t *testing.T) {
+	u, buf := newTestUI(1)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 100; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			u.V(Level(i%3)).Style(Green).Printf("%d", i)
+		}(i)
 	}
+	wg.Wait()
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			buf := new(bytes.Buffer)
-			u := &ui{
-				writer: &nopWriteCloser{Writer: buf},
-			}
-
-			u.Warnf(tc.style, tc.format, tc.args...)
-
-			out, err := io.ReadAll(buf)
-			assert.NoError(t, err)
-			assert.Equal(t, tc.expectedOutput, string(out))
-		})
-	}
-}
-
-func TestUI_Errorf(t *testing.T) {
-	tests := []struct {
-		name           string
-		style          Style
-		format         string
-		args           []any
-		expectedOutput string
-	}{
-		{
-			name:           "OK_Red",
-			style:          Red,
-			format:         "Hello, %s!",
-			args:           []any{"World"},
-			expectedOutput: "\x1b[31mHello, World!\x1b[0m\n",
-		},
-		{
-			name:           "OK_Mix",
-			style:          Style{BgYellow, FgMagenta, Bold, BlinkSlow},
-			format:         "Hello, %s!",
-			args:           []any{"World"},
-			expectedOutput: "\x1b[43;35;1;5mHello, World!\x1b[0m\n",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			buf := new(bytes.Buffer)
-			u := &ui{
-				errorWriter: &nopWriteCloser{Writer: buf},
-			}
-
-			u.Errorf(tc.style, tc.format, tc.args...)
-
-			out, err := io.ReadAll(buf)
-			assert.NoError(t, err)
-			assert.Equal(t, tc.expectedOutput, string(out))
-		})
-	}
+	assert.NotEmpty(t, buf.String())
 }

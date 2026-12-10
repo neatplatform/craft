@@ -102,7 +102,7 @@ func FgTrueColor(rgb int) Style {
 func BgTrueColor(rgb int) Style {
 	if rgb < 0 || 0xFFFFFF < rgb {
 		// Default to white if out of range
-		rgb = 0x000000
+		rgb = 0xFFFFFF
 	}
 
 	r := (rgb >> 16) & 0xFF

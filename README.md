@@ -18,7 +18,7 @@ import (
 
 func main() {
   a := askit.NewAsker()
-  u := ui.New(ui.Info)
+  u := ui.New(0)
 
   inputs := struct {
     Name  string `ask:"any, your full name"`
@@ -30,7 +30,7 @@ func main() {
     panic(err)
   }
 
-  u.Infof(ui.FgTrueColor(0x006D77), "Hello, %s <%s>!", inputs.Name, inputs.Email)
+  u.Style(ui.FgTrueColor(0x006D77)).Printf("Hello, %s <%s>!", inputs.Name, inputs.Email)
 }
 ```
 

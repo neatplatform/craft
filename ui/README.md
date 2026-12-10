@@ -3,7 +3,7 @@
 # ui
 
 Package `ui` provides a UI interface and default implementation for
-printing styled, leveled output in command-line applications.
+printing styled output with configurable verbosity in command-line applications.
 
 It supports configurable **verbosity levels** and a range of color and formatting **styles**. 
 
@@ -15,10 +15,26 @@ package main
 import "github.com/neatplatform/craft/ui"
 
 func main() {
-  u := ui.New(ui.Info)
-  u.Infof(ui.Green, "Hello, %s!", "World")
+  u := ui.New(1)
+
+  u.Printf("Hello, %s!", "World")
+  u.V(1).Printf("Hello, %s!", "World")
+  u.Style(ui.Green).Printf("Hello, %s!", "World")
+  u.V(2).Style(ui.Green).Printf("Hello, %s!", "World") // not printed at level 1
 }
 ```
+
+## Verbosity
+
+  - A UI is created with a verbosity level.
+  - `V` returns a UI that prints at a given verbosity, and a message is
+    printed only if its verbosity is less than or equal to the UI level.
+  - Messages printed without `V` have verbosity 0, and a negative level silences all output.
+  - `V` and `Style` return new UIs with the same level as the UI they were derived from.
+  - The level can be read with `Level()`.
+
+The level is set once with `New` and cannot be changed afterwards.
+This package is meant for short-lived command-line tools, not as a logger for long-running processes.
 
 ## Combining Styles
 
@@ -28,9 +44,9 @@ To combine styles, put more codes in the slice.
 You can mix text attributes, foreground colors, and background colors in a single style literal:
 
 ```go
-u.Infof(ui.Style{ui.Bold, ui.FgGreen}, "Build succeeded")
-u.Warnf(ui.Style{ui.Italic, ui.Underline, ui.FgYellow}, "Deprecated flag: %s", "--legacy")
-u.Errorf(ui.Style{ui.Bold, ui.FgWhite, ui.BgRed}, "Deploy failed: %s", "timeout")
+u.Style(ui.Style{ui.Bold, ui.FgGreen}).Printf("Build succeeded")
+u.Style(ui.Style{ui.Italic, ui.Underline, ui.FgYellow}).Printf("Deprecated flag: %s", "--legacy")
+u.Style(ui.Style{ui.Bold, ui.FgWhite, ui.BgRed}).Printf("Deploy failed: %s", "timeout")
 ```
 
 Predefined styles (`ui.Red`, `ui.Green`, ...) and generated styles
@@ -38,13 +54,13 @@ Predefined styles (`ui.Red`, `ui.Green`, ...) and generated styles
 
 ```go
 boldRed := append(ui.Style{ui.Bold}, ui.Red...)
-u.Infof(boldRed, "Bold red text")
+u.Style(boldRed).Printf("Bold red text")
 
 pinkOnGray := append(ui.FgTrueColor(0xFF0054), ui.Bg256Color(236)...)
-u.Infof(pinkOnGray, "True-color foreground on a 256-color background")
+u.Style(pinkOnGray).Printf("True-color foreground on a 256-color background")
 
 fancy := append(ui.Style{ui.Bold, ui.Italic, ui.BgBlack}, ui.FgTrueColor(0x00AAFF)...)
-u.Infof(fancy, "Bold italic blue on black")
+u.Style(fancy).Printf("Bold italic blue on black")
 ```
 
 Combined styles can be declared once and reused:
@@ -57,12 +73,12 @@ var (
   danger  = ui.Style{ui.Bold, ui.FgWhite, ui.BgRed}
 )
 
-u := ui.New(ui.Debug)
+u := ui.New(1)
 
-u.Infof(title, "Release v%s", "1.2.0")
-u.Debugf(muted, "Resolved %d dependencies", 42)
-u.Infof(success, "Published %d artifacts", 3)
-u.Errorf(danger, "Rollback required")
+u.Style(title).Printf("Release v%s", "1.2.0")
+u.Style(muted).Printf("Resolved %d dependencies", 42)
+u.Style(success).Printf("Published %d artifacts", 3)
+u.Style(danger).Printf("Rollback required")
 ```
 
 A few notes:

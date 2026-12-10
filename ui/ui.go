@@ -1,4 +1,32 @@
-// Package ui provides a terminal interface for command-line applications.
+// Package ui provides a terminal interface for printing styled output
+// with configurable verbosity in short-lived command-line applications.
+//
+// # Verbosity
+//
+// [UI.V] returns a UI that prints at a given verbosity.
+// A message is printed only if its verbosity is less than or equal to the UI's level.
+// The higher the verbosity of a message is, the lower is its priority.
+//
+// Messages printed without V have verbosity 0, and a negative level silences all output.
+//
+// # Styles
+//
+// [UI.Style] returns a UI that prints with a given [Style].
+// A Style is a slice of [ANSICode] values that are applied together,
+// so text attributes, foreground colors, and background colors can be combined in a single style:
+//
+//	title := ui.Style{ui.Bold, ui.Underline, ui.FgCyan}
+//	u.Style(title).Printf("Release v%s", version)
+//
+// # Derived UIs
+//
+// V and Style can be chained in any order, and each call returns a new UI
+// that keeps the settings of the UI it was derived from:
+//
+//	u.V(2).Style(subtitle).Printf("Hello, %s!", name)
+//
+// A derived UI can be stored and reused. All UIs derived from the same UI share its output,
+// and they are safe to use concurrently from multiple goroutines.
 package ui
 
 import (
@@ -8,126 +36,87 @@ import (
 	"sync"
 )
 
-// Level represents the verbosity level.
+// Level represents a verbosity level.
+// The higher the verbosity of a message, the lower its priority.
+// A message at verbosity v is printed only if v is less than or equal to the UI level.
 type Level int
 
-const (
-	// Trace shows all messages.
-	Trace Level = iota
-	// Debug shows Debug, Info, Warn, and Error messages.
-	Debug
-	// Info shows Info, Warn, and Error messages.
-	Info
-	// Warn shows Warn and Error messages.
-	Warn
-	// Error shows only Error messages.
-	Error
-	// None does not show any messages.
-	None
-)
-
-// UI is the interface for interacting with users in command-line applications.
+// UI is the interface for showing output messages to users in command-line applications.
+//
+// It is meant for short-lived command-line tools, not as a logger for long-running processes.
+// Its level is set once with New and cannot be changed afterwards.
 type UI interface {
-	// Output method independent of the verbosity level
+	// Level returns the current verbosity level of the UI.
+	Level() Level
+	// V returns a UI that prints at the given verbosity.
+	V(Level) UI
+	// Style returns a UI that prints with the given style.
+	Style(Style) UI
+	// Printf prints a formatted message followed by a newline.
 	Printf(string, ...any)
-
-	// Leveled output methods
-	GetLevel() Level
-	SetLevel(Level)
-	Tracef(Style, string, ...any)
-	Debugf(Style, string, ...any)
-	Infof(Style, string, ...any)
-	Warnf(Style, string, ...any)
-	Errorf(Style, string, ...any)
 }
 
 // ui implements the UI interface.
 type ui struct {
-	sync.Mutex
+	*shared
 
-	level       Level
-	writer      io.WriteCloser
-	errorWriter io.WriteCloser
+	v     Level
+	style Style
 }
 
-// New creates a new UI instance.
+// shared is the state shared by a UI and all UIs derived from it.
+type shared struct {
+	sync.Mutex
+
+	writer io.Writer
+	level  Level
+}
+
+// New creates a new UI instance that prints messages at verbosity 0 through level.
 // This is a concurrent-safe UI and can be used across multiple Go routines.
 func New(level Level) UI {
 	return &ui{
-		level:       level,
-		writer:      os.Stdout,
-		errorWriter: os.Stderr,
+		shared: &shared{
+			writer: os.Stdout,
+			level:  level,
+		},
+	}
+}
+
+func (u *ui) Level() Level {
+	return u.level
+}
+
+func (u *ui) V(v Level) UI {
+	return &ui{
+		shared: u.shared,
+		v:      v,
+		style:  u.style,
+	}
+}
+
+func (u *ui) Style(s Style) UI {
+	return &ui{
+		shared: u.shared,
+		v:      u.v,
+		style:  s,
 	}
 }
 
 func (u *ui) Printf(format string, a ...any) {
+	if u.v > u.level {
+		return
+	}
+
+	var s string
+	if len(u.style) > 0 {
+		s = u.style.sprintf(format, a...)
+	} else {
+		s = fmt.Sprintf(format, a...)
+	}
+
 	u.Lock()
 	defer u.Unlock()
 
-	s := fmt.Sprintf(format, a...)
 	_, _ = fmt.Fprintln(u.writer, s)
-}
-
-func (u *ui) GetLevel() Level {
-	u.Lock()
-	defer u.Unlock()
-
-	return u.level
-}
-
-func (u *ui) SetLevel(l Level) {
-	u.Lock()
-	defer u.Unlock()
-
-	u.level = l
-}
-
-func (u *ui) Tracef(style Style, format string, a ...any) {
-	u.Lock()
-	defer u.Unlock()
-
-	if u.level <= Trace {
-		s := style.sprintf(format, a...)
-		_, _ = fmt.Fprintln(u.writer, s)
-	}
-}
-
-func (u *ui) Debugf(style Style, format string, a ...any) {
-	u.Lock()
-	defer u.Unlock()
-
-	if u.level <= Debug {
-		s := style.sprintf(format, a...)
-		_, _ = fmt.Fprintln(u.writer, s)
-	}
-}
-
-func (u *ui) Infof(style Style, format string, a ...any) {
-	u.Lock()
-	defer u.Unlock()
-
-	if u.level <= Info {
-		s := style.sprintf(format, a...)
-		_, _ = fmt.Fprintln(u.writer, s)
-	}
-}
-
-func (u *ui) Warnf(style Style, format string, a ...any) {
-	u.Lock()
-	defer u.Unlock()
-
-	if u.level <= Warn {
-		s := style.sprintf(format, a...)
-		_, _ = fmt.Fprintln(u.writer, s)
-	}
-}
-
-func (u *ui) Errorf(style Style, format string, a ...any) {
-	u.Lock()
-	defer u.Unlock()
-
-	if u.level <= Error {
-		s := style.sprintf(format, a...)
-		_, _ = fmt.Fprintln(u.errorWriter, s)
-	}
 }
