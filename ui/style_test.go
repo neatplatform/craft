@@ -13,9 +13,24 @@ func TestFg256Color(t *testing.T) {
 		expectedStyle Style
 	}{
 		{
-			name:          "Default",
-			code:          999,
+			name:          "Negative",
+			code:          -1,
 			expectedStyle: Style{38, 5, 0},
+		},
+		{
+			name:          "TooLarge",
+			code:          256,
+			expectedStyle: Style{38, 5, 0},
+		},
+		{
+			name:          "Min",
+			code:          0,
+			expectedStyle: Style{38, 5, 0},
+		},
+		{
+			name:          "Max",
+			code:          255,
+			expectedStyle: Style{38, 5, 255},
 		},
 		{
 			name:          "Orange",
@@ -43,9 +58,24 @@ func TestBg256Color(t *testing.T) {
 		expectedStyle Style
 	}{
 		{
-			name:          "Default",
-			code:          999,
+			name:          "Negative",
+			code:          -1,
 			expectedStyle: Style{48, 5, 7},
+		},
+		{
+			name:          "TooLarge",
+			code:          256,
+			expectedStyle: Style{48, 5, 7},
+		},
+		{
+			name:          "Min",
+			code:          0,
+			expectedStyle: Style{48, 5, 0},
+		},
+		{
+			name:          "Max",
+			code:          255,
+			expectedStyle: Style{48, 5, 255},
 		},
 		{
 			name:          "BrightGreen",
@@ -68,9 +98,24 @@ func TestFgTrueColor(t *testing.T) {
 		expectedStyle Style
 	}{
 		{
-			name:          "Default",
+			name:          "Negative",
+			rgb:           -1,
+			expectedStyle: Style{38, 2, 0, 0, 0},
+		},
+		{
+			name:          "TooLarge",
+			rgb:           0x1000000,
+			expectedStyle: Style{38, 2, 0, 0, 0},
+		},
+		{
+			name:          "Min",
 			rgb:           0x000000,
 			expectedStyle: Style{38, 2, 0, 0, 0},
+		},
+		{
+			name:          "Max",
+			rgb:           0xFFFFFF,
+			expectedStyle: Style{38, 2, 255, 255, 255},
 		},
 		{
 			name:          "OK",
@@ -93,7 +138,22 @@ func TestBgTrueColor(t *testing.T) {
 		expectedStyle Style
 	}{
 		{
-			name:          "Default",
+			name:          "Negative",
+			rgb:           -1,
+			expectedStyle: Style{48, 2, 255, 255, 255},
+		},
+		{
+			name:          "TooLarge",
+			rgb:           0x1000000,
+			expectedStyle: Style{48, 2, 255, 255, 255},
+		},
+		{
+			name:          "Min",
+			rgb:           0x000000,
+			expectedStyle: Style{48, 2, 0, 0, 0},
+		},
+		{
+			name:          "Max",
 			rgb:           0xFFFFFF,
 			expectedStyle: Style{48, 2, 255, 255, 255},
 		},
@@ -119,6 +179,13 @@ func TestStyle_sprintf(t *testing.T) {
 		args           []any
 		expectedString string
 	}{
+		{
+			name:           "Empty",
+			s:              Style{},
+			format:         "Hello, %s!",
+			args:           []any{"World"},
+			expectedString: "\x1b[mHello, World!\x1b[0m",
+		},
 		{
 			name:           "Bold",
 			s:              Style{Bold},
@@ -146,6 +213,20 @@ func TestStyle_sprintf(t *testing.T) {
 			format:         "Hello, %s!",
 			args:           []any{"World"},
 			expectedString: "\x1b[43;35;1;5mHello, World!\x1b[0m",
+		},
+		{
+			name:           "Fg256Color",
+			s:              Fg256Color(214),
+			format:         "%d items",
+			args:           []any{3},
+			expectedString: "\x1b[38;5;214m3 items\x1b[0m",
+		},
+		{
+			name:           "BgTrueColor",
+			s:              BgTrueColor(0x023047),
+			format:         "plain",
+			args:           nil,
+			expectedString: "\x1b[48;2;2;48;71mplain\x1b[0m",
 		},
 	}
 
