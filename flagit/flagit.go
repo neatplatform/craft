@@ -1,6 +1,47 @@
-// Package flagit adds support for a custom struct tag: flag.
-// Struct fields tagged with flag can be populated directly from command-line arguments.
-// Nested structs are supported, and parsing can be done through this package or the standard flag package.
+// Package flagit provides utilities for setting struct fields from command-line flags.
+//
+// Annotate struct fields with the flag struct tag and pass a pointer to the struct to [Parse] or [Register].
+// [Parse] reads the flags directly from [os.Args]. [Register] defines the flags on a [flag.FlagSet],
+// so they are parsed along with any other flags when [flag.FlagSet.Parse] is called.
+//
+// # The flag Tag
+//
+// The flag tag has the following format:
+//
+//	`flag:"<name>,<description>"`
+//
+// The tag is read as follows:
+//
+//   - The name is the flag name without leading dashes.
+//     It must start with a letter, end with a letter or a digit,
+//     and contain only letters, digits, hyphens, and dots.
+//   - The description is optional and is separated from the name by a comma.
+//     It is shown in the usage message of flags defined by [Register].
+//   - Fields without a flag tag, or with an empty one, are skipped.
+//     Unexported fields and fields of unsupported types are skipped too.
+//
+// # The sep Tag
+//
+// The sep tag sets the separator used for splitting a flag value into the elements of a slice field.
+// It defaults to a comma and has no effect on non-slice fields.
+//
+//	Hosts []string `flag:"hosts" sep:";"`
+//
+// # Nested Structs
+//
+// Nested struct fields do not need a tag, and their fields are walked recursively.
+// A flag tag on a nested struct field is a prefix, added as is to the names of all flags inside it.
+// Prefixes of nested structs at different depths are joined together.
+//
+//	Config struct {
+//		Timeout time.Duration `flag:"timeout"` // flag name: config.timeout
+//	} `flag:"config."`
+//
+// # Supported Types
+//
+// Fields can be of type string, bool, any integer or floating-point type,
+// [net/url.URL], [time.Duration], or [regexp.Regexp], or a pointer to or a slice of any of them.
+// Regular expressions use POSIX Basic Regular Expression syntax.
 package flagit
 
 import (
@@ -48,10 +89,17 @@ func (v flagValue) Set(val string) error {
 	return nil
 }
 
-// Register accepts a flag set and the pointer to a struct type.
-// For those struct fields that have the flag tag, it will register a flag on the given flag set.
-// The current values of the struct fields will be used as default values for the registered flags.
-// Once the Parse method on the flag set is called, the values will be read, parsed to the appropriate types, and assigned to the corresponding struct fields.
+// Register defines a flag on fs for each field of the struct that s points to.
+// Only fields with a flag struct tag are defined. See the package documentation for the tag format.
+//
+// The current values of the fields are the default values of the flags.
+// When [flag.FlagSet.Parse] is called, the flag values are parsed according to the field types.
+// The usage message of each flag shows its description, type, default, and other applicable information.
+//
+// Register returns an error if s is not a pointer to a struct,
+// if a flag name is invalid, or if a flag with the same name is already defined on fs.
+//
+// If continueOnError is true, Register skips such fields instead of returning an error.
 func Register(fs *flag.FlagSet, s any, continueOnError bool) error {
 	v, err := rflct.IsStructPtr(s)
 	if err != nil {
@@ -108,9 +156,22 @@ func Register(fs *flag.FlagSet, s any, continueOnError bool) error {
 	})
 }
 
-// Parse accepts the pointer to a struct type.
-// For those struct fields that have the flag tag, it will read values from command-line flags and parse them to the appropriate types.
-// This method does not use the built-in flag package for parsing and reading the flags.
+// Parse sets the fields of the struct that s points to from the command-line arguments in [os.Args].
+// Only fields with a flag struct tag are set. See the package documentation for the tag format.
+//
+// Parse does not use the standard flag package.
+// A flag can have one or two dashes, with its value after an equals sign or in the next argument:
+//
+//	-name=value  --name=value  -name value  --name value
+//
+// A flag with no value, such as -verbose, is read as true.
+// The next argument is read as the value of a flag unless it starts with a dash and a letter.
+// Unknown flags are ignored. Fields whose flags are missing or empty are left unchanged.
+//
+// Parse returns an error if s is not a pointer to a struct,
+// if a flag name is invalid, or if a value cannot be parsed for its field.
+//
+// If continueOnError is true, Parse skips such fields instead of returning an error.
 func Parse(s any, continueOnError bool) error {
 	v, err := rflct.IsStructPtr(s)
 	if err != nil {

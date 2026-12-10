@@ -1,11 +1,8 @@
 # flagit
 
-This package allows you to use the `flag` struct tag on your Go struct fields.
-You can then read the values for those fields from the command-line arguments.
-
-This package maps command-line flags to Go struct fields using the `flag` struct tag.
-Define your configuration as a struct, call `Parse`, and the library handles the rest,
-including parsing, nested structs, pointer types, and slices.
+This package lets you declaratively read command-line flags into Go structs using struct tags.
+Annotate your Go struct fields with `flag` tags, then call `Parse` or `Register`
+and get back a fully populated struct, including nested structs, pointers, and slices.
 
 ## Quick Start
 
@@ -48,6 +45,91 @@ func main() {
 }
 ```
 
+```
+$ go run main.go \
+    -verbose \
+    -port 8080 \
+    -log-level=debug \
+    -config-timeout 30s \
+    -config-endpoints http://foo.example.com,http://bar.example.com
+```
+
+## Parse vs. Register
+
+There are two ways to read the flags:
+
+  - `Parse` reads the flags directly from `os.Args`, without the standard `flag` package.
+    Unknown flags are ignored, so it works alongside other ways of reading arguments.
+  - `Register` defines the flags on a `flag.FlagSet`, so they are parsed when `fs.Parse` is called.
+    You get the standard `-help` output, with the description, data type, and default value of each flag.
+
+```go
+flags := new(Flags)
+
+fs := flag.NewFlagSet("app", flag.ContinueOnError)
+if err := flagit.Register(fs, flags, false); err != nil {
+  panic(err)
+}
+
+if err := fs.Parse(os.Args[1:]); err != nil {
+  panic(err)
+}
+```
+
+  - The current values of the struct fields are used as the defaults of the flags.
+  - If `continueOnError` is `true`, fields with invalid flag names or values are skipped.
+  - `Parse` accepts `-flag` or `--flag`, with the value after `=` or as the next argument.
+  - `Register` follows the syntax of the standard [`flag`](https://pkg.go.dev/flag) package.
+
+## Struct Tags
+
+### `flag`
+
+The `flag` tag marks a field to be read from a command-line flag. It has the following format:
+
+    flag:"<name>,<description>"
+
+The tag is read as follows:
+
+  - The **name** is the flag name without leading dashes.
+    It must start with a letter, end with a letter or a digit,
+    and contain only letters, digits, hyphens (`-`), and dots (`.`).
+  - The **description** is optional and is separated from the name by a comma.
+    It is shown in the usage message of flags defined by `Register`.
+  - Fields without a `flag` tag, or with an empty one, are skipped.
+    Unexported fields and fields of unsupported types are skipped too.
+
+### `sep`
+
+The `sep` tag sets the separator used for splitting a flag value into the elements of a slice field.
+It defaults to a comma (`,`) and has no effect on non-slice fields.
+
+```go
+type Spec struct {
+  Ports []int    `flag:"ports"`         // -ports 8080,8443
+  Hosts []string `flag:"hosts" sep:";"` // -hosts "a.example.com;b.example.com"
+}
+```
+
+## Nested Structs
+
+Nested struct fields do not need a tag, and their fields are walked recursively.
+
+A `flag` tag on a nested struct field is a **prefix**, added as is to the names of all flags inside it.
+Prefixes of nested structs at different depths are joined together.
+
+```go
+type Spec struct {
+  Config struct {
+    Timeout time.Duration `flag:"timeout"` // -config-timeout
+
+    DB struct {
+      Host string `flag:"host"` // -config-db.host
+    } `flag:"db."`
+  } `flag:"config-"`
+}
+```
+
 ## Supported Types
 
   - `string`, `*string`, `[]string`
@@ -68,6 +150,5 @@ func main() {
   - `regexp.Regexp`, `*regexp.Regexp`, `[]regexp.Regexp`
 
 Nested structs are supported at any depth.
-Assigning a `flag` tag to a struct field uses its value as a prefix for all descendant flags.
 
 Regular expressions use [POSIX Basic Regular Expression](https://en.wikibooks.org/wiki/Regular_Expressions/POSIX_Basic_Regular_Expressions) syntax.
