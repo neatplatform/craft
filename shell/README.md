@@ -1,3 +1,5 @@
+[![Go Doc][godoc-image]][godoc-url]
+
 # shell
 
 A Go package for running shell commands with minimal boilerplate,
@@ -131,3 +133,7 @@ func TestService_List(t *testing.T) {
   })
 }
 ```
+
+
+[godoc-url]: https://pkg.go.dev/github.com/neatplatform/craft/shell
+[godoc-image]: https://pkg.go.dev/badge/github.com/neatplatform/craft/shell

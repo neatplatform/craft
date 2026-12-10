@@ -1,3 +1,5 @@
+[![Go Doc][godoc-image]][godoc-url]
+
 # askit
 
 This package lets you declaratively prompt users for input using struct tags.
@@ -108,3 +110,7 @@ type Info struct {
 Nested structs are supported at any depth.
 
 Regular expressions use [POSIX Basic Regular Expression](https://en.wikibooks.org/wiki/Regular_Expressions/POSIX_Basic_Regular_Expressions) syntax.
+
+
+[godoc-url]: https://pkg.go.dev/github.com/neatplatform/craft/askit
+[godoc-image]: https://pkg.go.dev/badge/github.com/neatplatform/craft/askit

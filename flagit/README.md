@@ -1,3 +1,5 @@
+[![Go Doc][godoc-image]][godoc-url]
+
 # flagit
 
 This package lets you declaratively read command-line flags into Go structs using struct tags.
@@ -152,3 +154,7 @@ type Spec struct {
 Nested structs are supported at any depth.
 
 Regular expressions use [POSIX Basic Regular Expression](https://en.wikibooks.org/wiki/Regular_Expressions/POSIX_Basic_Regular_Expressions) syntax.
+
+
+[godoc-url]: https://pkg.go.dev/github.com/neatplatform/craft/flagit
+[godoc-image]: https://pkg.go.dev/badge/github.com/neatplatform/craft/flagit

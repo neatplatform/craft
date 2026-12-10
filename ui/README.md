@@ -1,3 +1,5 @@
+[![Go Doc][godoc-image]][godoc-url]
+
 # ui
 
 Package `ui` provides a UI interface and default implementation for
@@ -71,3 +73,7 @@ A few notes:
     so they can be mixed freely with other codes.
   - If two codes set the same property (e.g. `ui.FgRed` and `ui.FgBlue`),
     the terminal applies the last one.
+
+
+[godoc-url]: https://pkg.go.dev/github.com/neatplatform/craft/ui
+[godoc-image]: https://pkg.go.dev/badge/github.com/neatplatform/craft/ui
