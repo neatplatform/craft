@@ -17,8 +17,8 @@ import (
 )
 
 func main() {
-  a := askit.NewAsker()
   u := ui.New(0)
+  a := askit.NewTerminalAsker()
 
   inputs := struct {
     Name  string `ask:"any, your full name"`

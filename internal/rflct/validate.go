@@ -120,6 +120,10 @@ func IsNestedStruct(t reflect.Type) bool {
 	return true
 }
 
+func IsNestedStructPtr(t reflect.Type) bool {
+	return t.Kind() == reflect.Pointer && IsNestedStruct(t.Elem())
+}
+
 func IsStructSupported(t reflect.Type) bool {
 	return (t.PkgPath() == "net/url" && t.Name() == "URL") ||
 		(t.PkgPath() == "regexp" && t.Name() == "Regexp")

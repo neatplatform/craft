@@ -158,54 +158,58 @@ func TestRegister(t *testing.T) {
 		expected           *rflct.Flags
 	}{
 		{
-			"NonStruct",
-			[]string{"app"},
-			new(flag.FlagSet),
-			new(string),
-			false,
-			errors.New("non-struct type: you should pass a pointer to a struct type"), "",
-			&rflct.Flags{},
+			name:               "NonStruct",
+			args:               []string{},
+			fs:                 new(flag.FlagSet),
+			s:                  new(string),
+			continueOnError:    false,
+			expectedError:      errors.New("non-struct type: you should pass a pointer to a struct type"),
+			expectedParseError: "",
+			expected:           &rflct.Flags{},
 		},
 		{
-			"NonPointer",
-			[]string{"app"},
-			new(flag.FlagSet),
-			rflct.Flags{},
-			false,
-			errors.New("non-pointer type: you should pass a pointer to a struct type"), "",
-			&rflct.Flags{},
+			name:               "NonPointer",
+			args:               []string{},
+			fs:                 new(flag.FlagSet),
+			s:                  rflct.Flags{},
+			continueOnError:    false,
+			expectedError:      errors.New("non-pointer type: you should pass a pointer to a struct type"),
+			expectedParseError: "",
+			expected:           &rflct.Flags{},
 		},
 		{
-			"FlagRegistered_StopOnError",
-			[]string{"app"},
-			fs,
-			&rflct.Flags{},
-			false,
-			errors.New("flag already registered: string"), "",
-			&rflct.Flags{},
+			name:               "FlagRegistered_StopOnError",
+			args:               []string{},
+			fs:                 fs,
+			s:                  &rflct.Flags{},
+			continueOnError:    false,
+			expectedError:      errors.New("flag already registered: string"),
+			expectedParseError: "",
+			expected:           &rflct.Flags{},
 		},
 		{
-			"FlagRegistered_ContinueOnError",
-			[]string{"app"},
-			fs,
-			&rflct.Flags{},
-			true,
-			nil, "",
-			&rflct.Flags{},
+			name:               "FlagRegistered_ContinueOnError",
+			args:               []string{},
+			fs:                 fs,
+			s:                  &rflct.Flags{},
+			continueOnError:    true,
+			expectedError:      nil,
+			expectedParseError: "",
+			expected:           &rflct.Flags{},
 		},
 		{
-			"FromDefaults",
-			[]string{"app"},
-			new(flag.FlagSet),
-			flags,
-			false,
-			nil, "",
-			flags,
+			name:               "FromDefaults",
+			args:               []string{},
+			fs:                 new(flag.FlagSet),
+			s:                  flags,
+			continueOnError:    false,
+			expectedError:      nil,
+			expectedParseError: "",
+			expected:           flags,
 		},
 		{
-			"FromFlags",
-			[]string{
-				"app",
+			name: "FromFlags",
+			args: []string{
 				"-string=foo",
 				"-bool=false",
 				"-float32=3.1415",
@@ -264,28 +268,26 @@ func TestRegister(t *testing.T) {
 				"-url-slice=service-1,service-2",
 				"-regexp-slice=[:digit:],[:alpha:]",
 			},
-			new(flag.FlagSet),
-			&rflct.Flags{},
-			false,
-			nil, "",
-			flags,
+			fs:                 new(flag.FlagSet),
+			s:                  &rflct.Flags{},
+			continueOnError:    false,
+			expectedError:      nil,
+			expectedParseError: "",
+			expected:           flags,
 		},
 		{
-			"StopOnError",
-			[]string{
-				"app",
-				"-int=invalid",
-			},
-			new(flag.FlagSet),
-			&rflct.Flags{},
-			false,
-			nil, `invalid value "invalid" for flag -int: strconv.ParseInt: parsing "invalid": invalid syntax`,
-			&rflct.Flags{},
+			name:               "StopOnError",
+			args:               []string{"-int=invalid"},
+			fs:                 new(flag.FlagSet),
+			s:                  &rflct.Flags{},
+			continueOnError:    false,
+			expectedError:      nil,
+			expectedParseError: `invalid value "invalid" for flag -int: strconv.ParseInt: parsing "invalid": invalid syntax`,
+			expected:           &rflct.Flags{},
 		},
 		{
-			"ContinueOnError",
-			[]string{
-				"app",
+			name: "ContinueOnError",
+			args: []string{
 				"-bool=invalid",
 				"-float32=invalid",
 				"-float64=invalid",
@@ -335,11 +337,12 @@ func TestRegister(t *testing.T) {
 				"-regexp-slice=[:invalid:",
 				"-duration-slice=invalid",
 			},
-			new(flag.FlagSet),
-			&rflct.Flags{},
-			true,
-			nil, `invalid boolean value "invalid" for -bool: parse error`,
-			&rflct.Flags{},
+			fs:                 new(flag.FlagSet),
+			s:                  &rflct.Flags{},
+			continueOnError:    true,
+			expectedError:      nil,
+			expectedParseError: `invalid boolean value "invalid" for -bool: parse error`,
+			expected:           &rflct.Flags{},
 		},
 	}
 
@@ -349,7 +352,7 @@ func TestRegister(t *testing.T) {
 			assert.Equal(t, tc.expectedError, err)
 
 			if tc.expectedError == nil {
-				err := tc.fs.Parse(tc.args[1:])
+				err := tc.fs.Parse(tc.args)
 
 				if tc.expectedParseError == "" {
 					assert.NoError(t, err)
@@ -361,6 +364,38 @@ func TestRegister(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("StructPointer", func(t *testing.T) {
+		s := &pointerSpec{
+			Contact: &contact{
+				Email:   "john@example.com",
+				Address: &address{},
+			},
+		}
+
+		args := []string{
+			"-contact.email", "jane@example.com",
+			"-contact.address.city", "Toronto",
+		}
+
+		expectedContact := &contact{
+			Email: "jane@example.com",
+			Address: &address{
+				City: "Toronto",
+			},
+		}
+
+		fs := flag.NewFlagSet("app", flag.ContinueOnError)
+
+		err := Register(fs, s, false)
+		assert.NoError(t, err)
+		assert.NotNil(t, fs.Lookup("contact.email"))
+		assert.NotNil(t, fs.Lookup("contact.address.city"))
+
+		err = fs.Parse(args)
+		assert.NoError(t, err)
+		assert.Equal(t, expectedContact, s.Contact)
+	})
 }
 
 func TestParse(t *testing.T) {
@@ -445,32 +480,32 @@ func TestParse(t *testing.T) {
 		expected        *rflct.Flags
 	}{
 		{
-			"NonStruct",
-			[]string{"app"},
-			new(string),
-			false,
-			"non-struct type: you should pass a pointer to a struct type",
-			&rflct.Flags{},
+			name:            "NonStruct",
+			args:            []string{"app"},
+			s:               new(string),
+			continueOnError: false,
+			expectedError:   "non-struct type: you should pass a pointer to a struct type",
+			expected:        &rflct.Flags{},
 		},
 		{
-			"NonPointer",
-			[]string{"app"},
-			rflct.Flags{},
-			false,
-			"non-pointer type: you should pass a pointer to a struct type",
-			&rflct.Flags{},
+			name:            "NonPointer",
+			args:            []string{"app"},
+			s:               rflct.Flags{},
+			continueOnError: false,
+			expectedError:   "non-pointer type: you should pass a pointer to a struct type",
+			expected:        &rflct.Flags{},
 		},
 		{
-			"FromDefaults",
-			[]string{"app"},
-			flags,
-			false,
-			"",
-			flags,
+			name:            "FromDefaults",
+			args:            []string{"app"},
+			s:               flags,
+			continueOnError: false,
+			expectedError:   "",
+			expected:        flags,
 		},
 		{
-			"FromFlags",
-			[]string{
+			name: "FromFlags",
+			args: []string{
 				"app",
 				"-string=foo",
 				"-bool=false",
@@ -530,25 +565,25 @@ func TestParse(t *testing.T) {
 				"-url-slice=service-1,service-2",
 				"-regexp-slice=[:digit:],[:alpha:]",
 			},
-			&rflct.Flags{},
-			false,
-			"",
-			flags,
+			s:               &rflct.Flags{},
+			continueOnError: false,
+			expectedError:   "",
+			expected:        flags,
 		},
 		{
-			"StopOnError",
-			[]string{
+			name: "StopOnError",
+			args: []string{
 				"app",
 				"-int=invalid",
 			},
-			&rflct.Flags{},
-			false,
-			`strconv.ParseInt: parsing "invalid": invalid syntax`,
-			&rflct.Flags{},
+			s:               &rflct.Flags{},
+			continueOnError: false,
+			expectedError:   `strconv.ParseInt: parsing "invalid": invalid syntax`,
+			expected:        &rflct.Flags{},
 		},
 		{
-			"ContinueOnError",
-			[]string{
+			name: "ContinueOnError",
+			args: []string{
 				"app",
 				"-bool=invalid",
 				"-int=invalid",
@@ -599,10 +634,10 @@ func TestParse(t *testing.T) {
 				"-regexp-slice=[:invalid:",
 				"-duration-slice=invalid",
 			},
-			&rflct.Flags{},
-			true,
-			"",
-			&rflct.Flags{},
+			s:               &rflct.Flags{},
+			continueOnError: true,
+			expectedError:   "",
+			expected:        &rflct.Flags{},
 		},
 	}
 
@@ -626,12 +661,38 @@ func TestParse(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("StructPointer", func(t *testing.T) {
+		s := &pointerSpec{
+			Contact: &contact{
+				Email:   "john@example.com",
+				Address: &address{},
+			},
+		}
+
+		os.Args = []string{
+			"app",
+			"-contact.email", "jane@example.com",
+			"-contact.address.city", "Toronto",
+		}
+
+		expectedContact := &contact{
+			Email: "jane@example.com",
+			Address: &address{
+				City: "Toronto",
+			},
+		}
+
+		err := Parse(s, false)
+		assert.NoError(t, err)
+		assert.Equal(t, expectedContact, s.Contact)
+	})
 }
 
 func TestIterateOnFields(t *testing.T) {
-	invalid := struct {
+	type invalid struct {
 		LogLevel string `flag:"log level"`
-	}{}
+	}
 
 	tests := []struct {
 		name               string
@@ -644,7 +705,16 @@ func TestIterateOnFields(t *testing.T) {
 	}{
 		{
 			name:               "StopOnError",
-			s:                  &invalid,
+			s:                  &invalid{},
+			continueOnError:    false,
+			expectedError:      errors.New("invalid flag name: log level"),
+			expectedFieldNames: []string{},
+			expectedFlagNames:  []string{},
+			expectedListSeps:   []string{},
+		},
+		{
+			name:               "StopOnError_StructPointer",
+			s:                  &struct{ Ptr *invalid }{Ptr: &invalid{}},
 			continueOnError:    false,
 			expectedError:      errors.New("invalid flag name: log level"),
 			expectedFieldNames: []string{},
@@ -653,7 +723,7 @@ func TestIterateOnFields(t *testing.T) {
 		},
 		{
 			name:               "ContinueOnError",
-			s:                  &invalid,
+			s:                  &invalid{},
 			continueOnError:    true,
 			expectedError:      nil,
 			expectedFieldNames: []string{},
@@ -759,6 +829,31 @@ func TestIterateOnFields(t *testing.T) {
 			assert.Equal(t, tc.expectedListSeps, listSeps)
 		})
 	}
+
+	t.Run("Description", func(t *testing.T) {
+		s := struct {
+			NoDesc    string `flag:"no-desc"`
+			EmptyDesc string `flag:"empty-desc,"`
+			Desc      string `flag:"desc,the description"`
+			Commas    string `flag:"commas,any, e.g. foo.example.com, bar.example.com"`
+		}{}
+
+		vStruct, err := rflct.IsStructPtr(&s)
+		assert.NoError(t, err)
+
+		flagNames := []string{}
+		flagHelps := []string{}
+
+		err = iterateOnFields("", vStruct, false, func(f fieldInfo) error {
+			flagNames = append(flagNames, f.flag)
+			flagHelps = append(flagHelps, f.help)
+			return nil
+		})
+
+		assert.NoError(t, err)
+		assert.Equal(t, []string{"no-desc", "empty-desc", "desc", "commas"}, flagNames)
+		assert.Equal(t, []string{"", "", "the description", "any, e.g. foo.example.com, bar.example.com"}, flagHelps)
+	})
 }
 
 func TestGetFlagValue(t *testing.T) {
@@ -809,3 +904,59 @@ func TestGetFlagValue(t *testing.T) {
 		assert.Equal(t, tc.expectedFlagValue, flagValue)
 	}
 }
+
+func TestFormatValue(t *testing.T) {
+	u, _ := url.Parse("https://example.com/path")
+	re := regexp.MustCompilePOSIX("[:digit:]+")
+
+	tests := []struct {
+		name     string
+		v        any
+		expected string
+	}{
+		{"String", "foo", "foo"},
+		{"Int", 42, "42"},
+		{"Bool", true, "true"},
+		{"Duration", time.Second, "1s"},
+		{"URL", *u, "https://example.com/path"},
+		{"Regexp", *re, "[:digit:]+"},
+		{"StringPtr", ptr.String("foo"), "foo"},
+		{"IntPtr", ptr.Int(42), "42"},
+		{"DurationPtr", ptr.Duration(time.Second), "1s"},
+		{"NilPtr", (*string)(nil), "<nil>"},
+		{"URLPtr", u, "https://example.com/path"},
+		{"RegexpPtr", re, "[:digit:]+"},
+		{"StringSlice", []string{"a", "b"}, "[a b]"},
+		{"NilSlice", []int(nil), "[]"},
+		{"DurationSlice", []time.Duration{time.Second, time.Minute}, "[1s 1m0s]"},
+		{"URLSlice", []url.URL{*u, *u}, "[https://example.com/path https://example.com/path]"},
+		{"RegexpSlice", []regexp.Regexp{*re}, "[[:digit:]+]"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Non-addressable value
+			assert.Equal(t, tc.expected, formatValue(reflect.ValueOf(tc.v)))
+
+			// Addressable value
+			p := reflect.New(reflect.TypeOf(tc.v))
+			p.Elem().Set(reflect.ValueOf(tc.v))
+			assert.Equal(t, tc.expected, formatValue(p.Elem()))
+		})
+	}
+}
+
+type (
+	pointerSpec struct {
+		Contact *contact `flag:"contact."`
+	}
+
+	contact struct {
+		Email   string   `flag:"email"`
+		Address *address `flag:"address."`
+	}
+
+	address struct {
+		City string `flag:"city"`
+	}
+)

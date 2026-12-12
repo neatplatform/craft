@@ -2,6 +2,7 @@ package askit
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -10,12 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-type nopWriteCloser struct {
-	io.Writer
-}
+type errorWriter struct{}
 
-func (w *nopWriteCloser) Close() error {
-	return nil
+func (errorWriter) Write([]byte) (int, error) {
+	return 0, errors.New("write failed")
 }
 
 func TestNewTerminalAsker(t *testing.T) {
@@ -24,11 +23,13 @@ func TestNewTerminalAsker(t *testing.T) {
 
 	aa, ok := a.(*asker)
 	assert.True(t, ok)
-	assert.Same(t, os.Stdin, aa.in)
+	assert.NotNil(t, aa.in)
 	assert.Same(t, os.Stdout, aa.out)
+	assert.NotNil(t, aa.notify)
+	assert.NotNil(t, aa.disableEcho)
 }
 
-func TestUI_Output(t *testing.T) {
+func TestAsker_Output(t *testing.T) {
 	tests := []struct {
 		name           string
 		message        string
@@ -44,20 +45,16 @@ func TestUI_Output(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := new(bytes.Buffer)
-			a := &asker{
-				out: &nopWriteCloser{Writer: buf},
-			}
+			a := newAsker(strings.NewReader(""), buf)
 
 			a.Output(tc.message)
 
-			out, err := io.ReadAll(buf)
-			assert.NoError(t, err)
-			assert.Equal(t, tc.expectedOutput, string(out))
+			assert.Equal(t, tc.expectedOutput, buf.String())
 		})
 	}
 }
 
-func TestUI_Ask(t *testing.T) {
+func TestAsker_Ask(t *testing.T) {
 	tests := []struct {
 		name           string
 		prompt         string
@@ -74,6 +71,20 @@ func TestUI_Ask(t *testing.T) {
 			expectedAnswer: "Nietzsche",
 		},
 		{
+			name:           "CRLF",
+			prompt:         "Enter name:",
+			input:          "Nietzsche\r\n",
+			expectedOutput: "Enter name: ",
+			expectedAnswer: "Nietzsche",
+		},
+		{
+			name:           "NoNewline",
+			prompt:         "Enter name:",
+			input:          "Nietzsche",
+			expectedOutput: "Enter name: ",
+			expectedAnswer: "Nietzsche",
+		},
+		{
 			name:          "EOF",
 			prompt:        "Enter name:",
 			input:         "",
@@ -84,10 +95,7 @@ func TestUI_Ask(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := new(bytes.Buffer)
-			a := &asker{
-				in:  io.NopCloser(strings.NewReader(tc.input)),
-				out: &nopWriteCloser{Writer: buf},
-			}
+			a := newAsker(strings.NewReader(tc.input), buf)
 
 			ans, err := a.Ask(tc.prompt)
 
@@ -103,7 +111,7 @@ func TestUI_Ask(t *testing.T) {
 	}
 }
 
-func TestUI_AskSecret(t *testing.T) {
+func TestAsker_AskSecret(t *testing.T) {
 	tests := []struct {
 		name           string
 		prompt         string
@@ -130,10 +138,7 @@ func TestUI_AskSecret(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := new(bytes.Buffer)
-			a := &asker{
-				in:  io.NopCloser(strings.NewReader(tc.input)),
-				out: &nopWriteCloser{Writer: buf},
-			}
+			a := newAsker(strings.NewReader(tc.input), buf)
 
 			ans, err := a.AskSecret(tc.prompt)
 
@@ -147,4 +152,135 @@ func TestUI_AskSecret(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAsker(t *testing.T) {
+	t.Run("PipedInput", func(t *testing.T) {
+		// Input from a file is not a terminal, so AskSecret reads it as is.
+		f, err := os.CreateTemp(t.TempDir(), "input")
+		assert.NoError(t, err)
+
+		defer f.Close()
+
+		_, err = f.WriteString("y\nalice\nsecret\n")
+		assert.NoError(t, err)
+
+		_, err = f.Seek(0, io.SeekStart)
+		assert.NoError(t, err)
+
+		buf := new(bytes.Buffer)
+		a := newAsker(f, buf)
+
+		ans, err := a.Ask("Continue?")
+		assert.NoError(t, err)
+		assert.Equal(t, "y", ans)
+
+		ans, err = a.Ask("Username:")
+		assert.NoError(t, err)
+		assert.Equal(t, "alice", ans)
+
+		ans, err = a.AskSecret("Password:")
+		assert.NoError(t, err)
+		assert.Equal(t, "secret", ans)
+
+		_, err = a.Ask("More?")
+		assert.Equal(t, io.EOF, err)
+
+		assert.Equal(t, "Continue? Username: Password: More? ", buf.String())
+	})
+
+	t.Run("WriteFails", func(t *testing.T) {
+		a := newAsker(strings.NewReader("Alice\n"), errorWriter{})
+
+		ans, err := a.Ask("Name:")
+		assert.EqualError(t, err, "write failed")
+		assert.Empty(t, ans)
+	})
+
+	t.Run("EchoDisabled", func(t *testing.T) {
+		buf := new(bytes.Buffer)
+		a := newAsker(strings.NewReader("secret\n"), buf)
+
+		// Pretend the input is a terminal, and record whether it is restored.
+		restored := false
+		a.disableEcho = func() (func() error, error) {
+			return func() error {
+				restored = true
+				return nil
+			}, nil
+		}
+
+		ans, err := a.AskSecret("Password:")
+		assert.NoError(t, err)
+		assert.Equal(t, "secret", ans)
+		assert.True(t, restored)
+
+		// The newline the user typed is not echoed, so the asker writes one.
+		assert.Equal(t, "Password: \n", buf.String())
+	})
+
+	t.Run("Interrupted", func(t *testing.T) {
+		// A pipe blocks the read until something is written, so the prompt waits for input.
+		r, w := io.Pipe()
+		defer r.Close()
+		defer w.Close()
+
+		buf := new(bytes.Buffer)
+		a := newAsker(r, buf)
+
+		// Send an interrupt as soon as the prompt starts listening for signals.
+		a.notify = func(c chan<- os.Signal, _ ...os.Signal) {
+			c <- os.Interrupt
+		}
+
+		ans, err := a.Ask("Name:")
+		assert.EqualError(t, err, "interrupted")
+		assert.Empty(t, ans)
+		assert.Equal(t, "Name: \n", buf.String())
+
+		// Stop sending interrupts, so the next prompt waits for input.
+		a.notify = func(chan<- os.Signal, ...os.Signal) {}
+
+		// Write in a goroutine: a pipe write blocks until the asker reads the whole line, up to the newline.
+		go func() {
+			_, _ = io.WriteString(w, "alice\n")
+		}()
+
+		// The next prompt receives the line from the read left pending by the interrupted prompt.
+		ans, err = a.Ask("Username:")
+		assert.NoError(t, err)
+		assert.Equal(t, "alice", ans)
+		assert.Equal(t, "Name: \nUsername: ", buf.String())
+	})
+}
+
+func TestDisableEcho(t *testing.T) {
+	t.Run("Success", func(t *testing.T) {
+		// Open the controlling terminal directly instead of using os.Stdin
+		// go test runs the test binary with stdin set to /dev/null or a pipe, not a TTY.
+		tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+		if err != nil {
+			t.Skipf("skipping: no controlling terminal: %v", err)
+		}
+		defer tty.Close()
+
+		restore, err := disableEcho(tty.Fd())
+		assert.NoError(t, err)
+		assert.NotNil(t, restore)
+
+		err = restore()
+		assert.NoError(t, err)
+	})
+
+	t.Run("NotTerminal", func(t *testing.T) {
+		r, w, err := os.Pipe()
+		assert.NoError(t, err)
+
+		defer r.Close()
+		defer w.Close()
+
+		restore, err := disableEcho(r.Fd())
+		assert.Error(t, err)
+		assert.Nil(t, restore)
+	})
 }
