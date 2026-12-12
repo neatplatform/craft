@@ -3,6 +3,7 @@ package askit
 import (
 	"bytes"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -17,14 +18,14 @@ func (w *nopWriteCloser) Close() error {
 	return nil
 }
 
-func TestNew(t *testing.T) {
-	a := NewAsker()
+func TestNewTerminalAsker(t *testing.T) {
+	a := NewTerminalAsker()
 	assert.NotNil(t, a)
 
 	aa, ok := a.(*asker)
 	assert.True(t, ok)
-	assert.NotNil(t, aa.reader)
-	assert.NotNil(t, aa.writer)
+	assert.Same(t, os.Stdin, aa.in)
+	assert.Same(t, os.Stdout, aa.out)
 }
 
 func TestUI_Output(t *testing.T) {
@@ -44,7 +45,7 @@ func TestUI_Output(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := new(bytes.Buffer)
 			a := &asker{
-				writer: &nopWriteCloser{Writer: buf},
+				out: &nopWriteCloser{Writer: buf},
 			}
 
 			a.Output(tc.message)
@@ -84,8 +85,8 @@ func TestUI_Ask(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := new(bytes.Buffer)
 			a := &asker{
-				reader: io.NopCloser(strings.NewReader(tc.input)),
-				writer: &nopWriteCloser{Writer: buf},
+				in:  io.NopCloser(strings.NewReader(tc.input)),
+				out: &nopWriteCloser{Writer: buf},
 			}
 
 			ans, err := a.Ask(tc.prompt)
@@ -130,8 +131,8 @@ func TestUI_AskSecret(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := new(bytes.Buffer)
 			a := &asker{
-				reader: io.NopCloser(strings.NewReader(tc.input)),
-				writer: &nopWriteCloser{Writer: buf},
+				in:  io.NopCloser(strings.NewReader(tc.input)),
+				out: &nopWriteCloser{Writer: buf},
 			}
 
 			ans, err := a.AskSecret(tc.prompt)
