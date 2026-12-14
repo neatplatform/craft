@@ -15,7 +15,8 @@
 //   - The name is the flag name without leading dashes.
 //     It must start with a letter, end with a letter or a digit,
 //     and contain only letters, digits, hyphens, and dots.
-//   - The description is optional and is separated from the name by a comma.
+//   - The description is optional and is separated from the name by the first comma.
+//     Everything after that comma, including any further commas, is the description.
 //     It is shown in the usage message of flags defined by [Register].
 //   - Fields without a flag tag, or with an empty one, are skipped.
 //     Unexported fields and fields of unsupported types are skipped too.
@@ -36,6 +37,9 @@
 //	Config struct {
 //		Timeout time.Duration `flag:"timeout"` // flag name: config.timeout
 //	} `flag:"config."`
+//
+// Pointers to nested structs are walked the same way if they are not nil.
+// Nil pointers are skipped, so allocate the struct beforehand for its flags to be defined or set.
 //
 // # Supported Types
 //
@@ -61,8 +65,9 @@ const (
 )
 
 var (
-	flagNameRE = regexp.MustCompile(`^[A-Za-z]([0-9A-Za-z-.]*[0-9A-Za-z])?$`)
-	flagArgRE  = regexp.MustCompile("^-{1,2}[A-Za-z]([0-9A-Za-z-.]*[0-9A-Za-z])?")
+	stringerType = reflect.TypeOf((*fmt.Stringer)(nil)).Elem()
+	flagNameRE   = regexp.MustCompile(`^[A-Za-z]([0-9A-Za-z-.]*[0-9A-Za-z])?$`)
+	flagArgRE    = regexp.MustCompile("^-{1,2}[A-Za-z]([0-9A-Za-z-.]*[0-9A-Za-z])?")
 )
 
 // flagValue implements the flag.Value interface.
@@ -121,23 +126,13 @@ func Register(fs *flag.FlagSet, s any, continueOnError bool) error {
 			usage = f.help + "\n"
 		}
 
-		switch f.value.Kind() {
-		case reflect.Slice:
-			usage += fmt.Sprintf("%-15s []%s\n%-15s %v\n%-15s %s",
-				"data type:", reflect.TypeOf(f.value.Interface()).Elem(),
-				"default value:", f.value.Interface(),
-				"separator:", f.sep,
-			)
-		case reflect.Struct:
-			usage += fmt.Sprintf("%-15s %s\n%-15s %+v",
-				"data type:", f.value.Type(),
-				"default value:", f.value.Interface(),
-			)
-		default:
-			usage += fmt.Sprintf("%-15s %s\n%-15s %v",
-				"data type:", f.value.Type(),
-				"default value:", f.value.Interface(),
-			)
+		usage += fmt.Sprintf("%-15s %s\n%-15s %s",
+			"data type:", f.value.Type(),
+			"default value:", formatValue(f.value),
+		)
+
+		if f.value.Kind() == reflect.Slice {
+			usage += fmt.Sprintf("\n%-15s %s", "separator:", f.sep)
 		}
 
 		// Register the flag
@@ -166,7 +161,7 @@ func Register(fs *flag.FlagSet, s any, continueOnError bool) error {
 //
 // A flag with no value, such as -verbose, is read as true.
 // The next argument is read as the value of a flag unless it starts with a dash and a letter.
-// Unknown flags are ignored. Fields whose flags are missing or empty are left unchanged.
+// Unknown flags are ignored, and fields whose flags are missing are left unchanged.
 //
 // Parse returns an error if s is not a pointer to a struct,
 // if a flag name is invalid, or if a value cannot be parsed for its field.
@@ -207,12 +202,23 @@ func iterateOnFields(prefix string, vStruct reflect.Value, continueOnError bool,
 		t := v.Type()                // reflect.Type        --> t.Kind(), t.PkgPath(), t.Name(), t.NumField()
 		f := vStruct.Type().Field(i) // reflect.StructField --> f.Name, f.Type.Name(), f.Type.Kind(), f.Tag.Get(tag)
 
-		// Recursively, iterate on nested structs
+		// Recursively, iterate on nested structs.
 		// Nested structs do not need to have the `flag` tag and can be not settable.
 		if rflct.IsNestedStruct(t) {
 			newPrefix := prefix + f.Tag.Get(flagTag)
 			if err := iterateOnFields(newPrefix, v, continueOnError, handle); err != nil {
 				return err
+			}
+			continue
+		}
+
+		// Recursively, iterate on non-nil pointers to nested structs.
+		if rflct.IsNestedStructPtr(t) {
+			if !v.IsNil() {
+				newPrefix := prefix + f.Tag.Get(flagTag)
+				if err := iterateOnFields(newPrefix, v.Elem(), continueOnError, handle); err != nil {
+					return err
+				}
 			}
 			continue
 		}
@@ -228,13 +234,8 @@ func iterateOnFields(prefix string, vStruct reflect.Value, continueOnError bool,
 			continue
 		}
 
-		var flagName, flagHelp string
-		if strings.Contains(val, ",") {
-			subs := strings.Split(val, ",")
-			flagName, flagHelp = subs[0], subs[1]
-		} else {
-			flagName = val
-		}
+		// Only the first comma separates the name from the description.
+		flagName, flagHelp, _ := strings.Cut(val, ",")
 
 		// Apply prefix
 		flagName = prefix + flagName
@@ -290,4 +291,41 @@ func getFlagValue(flag string) string {
 	}
 
 	return ""
+}
+
+// formatValue returns a human-readable representation of v.
+func formatValue(v reflect.Value) string {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() {
+			return "<nil>"
+		}
+		return formatValue(v.Elem())
+
+	case reflect.Slice:
+		elems := make([]string, v.Len())
+		for i := range elems {
+			elems[i] = formatValue(v.Index(i))
+		}
+		return "[" + strings.Join(elems, " ") + "]"
+	}
+
+	// Use String() if the value type implements fmt.Stringer.
+	if v.Type().Implements(stringerType) {
+		return v.Interface().(fmt.Stringer).String()
+	}
+
+	// Use String() if only the pointer type implements fmt.Stringer.
+	if reflect.PointerTo(v.Type()).Implements(stringerType) {
+		var p reflect.Value
+		if v.CanAddr() {
+			p = v.Addr()
+		} else {
+			p = reflect.New(v.Type())
+			p.Elem().Set(v)
+		}
+		return p.Interface().(fmt.Stringer).String()
+	}
+
+	return fmt.Sprint(v.Interface())
 }

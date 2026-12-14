@@ -96,7 +96,8 @@ The tag is read as follows:
   - The **name** is the flag name without leading dashes.
     It must start with a letter, end with a letter or a digit,
     and contain only letters, digits, hyphens (`-`), and dots (`.`).
-  - The **description** is optional and is separated from the name by a comma.
+  - The **description** is optional and is separated from the name by the first comma.
+    Everything after that comma, including any further commas, is the description.
     It is shown in the usage message of flags defined by `Register`.
   - Fields without a `flag` tag, or with an empty one, are skipped.
     Unexported fields and fields of unsupported types are skipped too.
@@ -108,8 +109,8 @@ It defaults to a comma (`,`) and has no effect on non-slice fields.
 
 ```go
 type Spec struct {
-  Ports []int    `flag:"ports"`         // -ports 8080,8443
-  Hosts []string `flag:"hosts" sep:";"` // -hosts "a.example.com;b.example.com"
+  Ports []int    `flag:"ports"`          // -ports 8080,8443
+  Hosts []string `flag:"hosts" sep:";"`  // -hosts "foo.example.com;bar.example.com"
 }
 ```
 
@@ -131,6 +132,9 @@ type Spec struct {
   } `flag:"config-"`
 }
 ```
+
+Pointers to nested structs are walked the same way if they are not nil.
+Nil pointers are skipped, so allocate the struct beforehand for its flags to be defined or set.
 
 ## Supported Types
 

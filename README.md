@@ -12,20 +12,22 @@ Craft is a lightweight toolkit for building minimal, elegant command-line applic
 package main
 
 import (
+  "context"
+
   "github.com/neatplatform/craft/askit"
   "github.com/neatplatform/craft/ui"
 )
 
 func main() {
-  a := askit.NewAsker()
   u := ui.New(0)
+  a := askit.NewTerminalAsker()
 
   inputs := struct {
     Name  string `ask:"any, your full name"`
     Email string `ask:"email, your email address"`
   }{}
 
-  err := askit.Ask(&inputs, a)
+  err := askit.Ask(context.Background(), &inputs, a)
   if err != nil {
     panic(err)
   }

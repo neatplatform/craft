@@ -71,6 +71,31 @@ func TestIsNestedStruct(t *testing.T) {
 	assert.True(t, IsNestedStruct(vNested.Type()))
 }
 
+func TestIsNestedStructPtr(t *testing.T) {
+	type nested struct {
+		String string
+	}
+
+	vStruct := reflect.ValueOf(struct {
+		Int    int
+		URL    url.URL
+		Regexp regexp.Regexp
+		Nested *nested
+	}{})
+
+	vInt := vStruct.FieldByName("Int")
+	assert.False(t, IsNestedStructPtr(vInt.Type()))
+
+	vURL := vStruct.FieldByName("URL")
+	assert.False(t, IsNestedStructPtr(vURL.Type()))
+
+	vRegexp := vStruct.FieldByName("Regexp")
+	assert.False(t, IsNestedStructPtr(vRegexp.Type()))
+
+	vNested := vStruct.FieldByName("Nested")
+	assert.True(t, IsNestedStructPtr(vNested.Type()))
+}
+
 func TestIsStructSupported(t *testing.T) {
 	tests := []struct {
 		name     string
