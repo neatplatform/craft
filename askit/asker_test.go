@@ -2,11 +2,13 @@ package askit
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -57,6 +59,7 @@ func TestAsker_Output(t *testing.T) {
 func TestAsker_Ask(t *testing.T) {
 	tests := []struct {
 		name           string
+		ctx            context.Context
 		prompt         string
 		input          string
 		expectedOutput string
@@ -65,6 +68,7 @@ func TestAsker_Ask(t *testing.T) {
 	}{
 		{
 			name:           "Success",
+			ctx:            context.Background(),
 			prompt:         "Enter name:",
 			input:          "Nietzsche\n",
 			expectedOutput: "Enter name: ",
@@ -72,6 +76,7 @@ func TestAsker_Ask(t *testing.T) {
 		},
 		{
 			name:           "CRLF",
+			ctx:            context.Background(),
 			prompt:         "Enter name:",
 			input:          "Nietzsche\r\n",
 			expectedOutput: "Enter name: ",
@@ -79,6 +84,7 @@ func TestAsker_Ask(t *testing.T) {
 		},
 		{
 			name:           "NoNewline",
+			ctx:            context.Background(),
 			prompt:         "Enter name:",
 			input:          "Nietzsche",
 			expectedOutput: "Enter name: ",
@@ -86,6 +92,7 @@ func TestAsker_Ask(t *testing.T) {
 		},
 		{
 			name:          "EOF",
+			ctx:           context.Background(),
 			prompt:        "Enter name:",
 			input:         "",
 			expectedError: "EOF",
@@ -97,7 +104,7 @@ func TestAsker_Ask(t *testing.T) {
 			buf := new(bytes.Buffer)
 			a := newAsker(strings.NewReader(tc.input), buf)
 
-			ans, err := a.Ask(tc.prompt)
+			ans, err := a.Ask(tc.ctx, tc.prompt)
 
 			if tc.expectedError != "" {
 				assert.Empty(t, ans)
@@ -114,6 +121,7 @@ func TestAsker_Ask(t *testing.T) {
 func TestAsker_AskSecret(t *testing.T) {
 	tests := []struct {
 		name           string
+		ctx            context.Context
 		prompt         string
 		input          string
 		expectedOutput string
@@ -122,6 +130,7 @@ func TestAsker_AskSecret(t *testing.T) {
 	}{
 		{
 			name:           "Success",
+			ctx:            context.Background(),
 			prompt:         "Enter password:",
 			input:          "1234\n",
 			expectedOutput: "Enter password: ",
@@ -129,6 +138,7 @@ func TestAsker_AskSecret(t *testing.T) {
 		},
 		{
 			name:          "EOF",
+			ctx:           context.Background(),
 			prompt:        "Enter password:",
 			input:         "",
 			expectedError: "EOF",
@@ -140,7 +150,7 @@ func TestAsker_AskSecret(t *testing.T) {
 			buf := new(bytes.Buffer)
 			a := newAsker(strings.NewReader(tc.input), buf)
 
-			ans, err := a.AskSecret(tc.prompt)
+			ans, err := a.AskSecret(tc.ctx, tc.prompt)
 
 			if tc.expectedError != "" {
 				assert.Empty(t, ans)
@@ -171,19 +181,19 @@ func TestAsker(t *testing.T) {
 		buf := new(bytes.Buffer)
 		a := newAsker(f, buf)
 
-		ans, err := a.Ask("Continue?")
+		ans, err := a.Ask(context.Background(), "Continue?")
 		assert.NoError(t, err)
 		assert.Equal(t, "y", ans)
 
-		ans, err = a.Ask("Username:")
+		ans, err = a.Ask(context.Background(), "Username:")
 		assert.NoError(t, err)
 		assert.Equal(t, "alice", ans)
 
-		ans, err = a.AskSecret("Password:")
+		ans, err = a.AskSecret(context.Background(), "Password:")
 		assert.NoError(t, err)
 		assert.Equal(t, "secret", ans)
 
-		_, err = a.Ask("More?")
+		_, err = a.Ask(context.Background(), "More?")
 		assert.Equal(t, io.EOF, err)
 
 		assert.Equal(t, "Continue? Username: Password: More? ", buf.String())
@@ -192,7 +202,7 @@ func TestAsker(t *testing.T) {
 	t.Run("WriteFails", func(t *testing.T) {
 		a := newAsker(strings.NewReader("Alice\n"), errorWriter{})
 
-		ans, err := a.Ask("Name:")
+		ans, err := a.Ask(context.Background(), "Name:")
 		assert.EqualError(t, err, "write failed")
 		assert.Empty(t, ans)
 	})
@@ -210,13 +220,11 @@ func TestAsker(t *testing.T) {
 			}, nil
 		}
 
-		ans, err := a.AskSecret("Password:")
+		ans, err := a.AskSecret(context.Background(), "Password:")
 		assert.NoError(t, err)
 		assert.Equal(t, "secret", ans)
-		assert.True(t, restored)
-
-		// The newline the user typed is not echoed, so the asker writes one.
 		assert.Equal(t, "Password: \n", buf.String())
+		assert.True(t, restored)
 	})
 
 	t.Run("Interrupted", func(t *testing.T) {
@@ -233,7 +241,7 @@ func TestAsker(t *testing.T) {
 			c <- os.Interrupt
 		}
 
-		ans, err := a.Ask("Name:")
+		ans, err := a.Ask(context.Background(), "Name:")
 		assert.EqualError(t, err, "interrupted")
 		assert.Empty(t, ans)
 		assert.Equal(t, "Name: \n", buf.String())
@@ -247,10 +255,92 @@ func TestAsker(t *testing.T) {
 		}()
 
 		// The next prompt receives the line from the read left pending by the interrupted prompt.
-		ans, err = a.Ask("Username:")
+		ans, err = a.Ask(context.Background(), "Username:")
 		assert.NoError(t, err)
 		assert.Equal(t, "alice", ans)
 		assert.Equal(t, "Name: \nUsername: ", buf.String())
+	})
+
+	t.Run("ContextTimedOut", func(t *testing.T) {
+		r, w := io.Pipe()
+		defer r.Close()
+		defer w.Close()
+
+		buf := new(bytes.Buffer)
+		a := newAsker(r, buf)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+
+		ans, err := a.Ask(ctx, "Name:")
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Empty(t, ans)
+		assert.Equal(t, "Name: \n", buf.String())
+	})
+
+	t.Run("ContextAlreadyDone", func(t *testing.T) {
+		buf := new(bytes.Buffer)
+		a := newAsker(strings.NewReader("alice\n"), buf)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		ans, err := a.Ask(ctx, "Name:")
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.Empty(t, ans)
+		assert.Empty(t, buf.String())
+		assert.Nil(t, a.pending)
+	})
+
+	t.Run("ContextDoneWhileReading", func(t *testing.T) {
+		// A pipe blocks the read until something is written, so the prompt waits for input.
+		r, w := io.Pipe()
+		defer r.Close()
+		defer w.Close()
+
+		buf := new(bytes.Buffer)
+		a := newAsker(r, buf)
+
+		// Cancel the context as soon as the prompt starts waiting.
+		ctx, cancel := context.WithCancel(context.Background())
+		a.notify = func(chan<- os.Signal, ...os.Signal) {
+			cancel()
+		}
+
+		ans, err := a.Ask(ctx, "Name:")
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.Empty(t, ans)
+		assert.Equal(t, "Name: \n", buf.String())
+	})
+
+	t.Run("ContextDoneWhileReadingSecret", func(t *testing.T) {
+		r, w := io.Pipe()
+		defer r.Close()
+		defer w.Close()
+
+		buf := new(bytes.Buffer)
+		a := newAsker(r, buf)
+
+		// Pretend the input is a terminal, and record whether it is restored.
+		restored := false
+		a.disableEcho = func() (func() error, error) {
+			return func() error {
+				restored = true
+				return nil
+			}, nil
+		}
+
+		// Cancel the context as soon as the prompt starts waiting.
+		ctx, cancel := context.WithCancel(context.Background())
+		a.notify = func(chan<- os.Signal, ...os.Signal) {
+			cancel()
+		}
+
+		ans, err := a.AskSecret(ctx, "Password:")
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.Empty(t, ans)
+		assert.Equal(t, "Password: \n", buf.String())
+		assert.True(t, restored)
 	})
 }
 

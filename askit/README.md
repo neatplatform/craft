@@ -12,6 +12,7 @@ which reads values from *stdin* and get back a fully populated struct.
 package main
 
 import (
+  "context"
   "fmt"
   "os"
 
@@ -29,8 +30,7 @@ func main() {
     Name: "Jane Doe",
   }
 
-  err := askit.Ask(&info, asker)
-  if err != nil {
+  if err := askit.Ask(context.Background(), &info, asker); err != nil {
     panic(err)
   }
 
@@ -117,6 +117,23 @@ It uses the standard library only, with no third-party packages.
 The terminal is always restored when the prompt ends,
 including when reading fails or when the user presses <kbd>Ctrl</kbd>+<kbd>C</kbd>.
 An interrupted prompt returns an error instead of exiting the program, so deferred cleanup in your code still runs.
+
+## Cancellation
+
+`Ask` takes a `context.Context` and stops as soon as it is done, even while waiting for the user to type.
+It then returns the context error. Fields already entered keep their new values.
+
+```go
+// Give the user one minute to fill in the fields.
+ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+defer cancel()
+
+if err := askit.Ask(ctx, &info, asker); errors.Is(err, context.DeadlineExceeded) {
+  fmt.Println("timed out")
+}
+```
+
+A custom `Asker` receives the context in `Ask` and `AskSecret`, and should return `ctx.Err()` when it is done.
 
 ## Supported Types
 

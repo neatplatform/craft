@@ -1,6 +1,10 @@
 package askit_test
 
-import "github.com/neatplatform/craft/askit"
+import (
+	"context"
+
+	"github.com/neatplatform/craft/askit"
+)
 
 func ExampleAsk() {
 	asker := askit.NewTerminalAsker()
@@ -11,7 +15,7 @@ func ExampleAsk() {
 		Token string `ask:"secret, your access token"`
 	}{}
 
-	if err := askit.Ask(&info, asker); err != nil {
+	if err := askit.Ask(context.Background(), &info, asker); err != nil {
 		panic(err)
 	}
 }

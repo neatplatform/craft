@@ -2,6 +2,7 @@ package askit
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,11 +19,12 @@ type Asker interface {
 	Output(message string)
 
 	// Ask shows a prompt to the user and returns the line of input entered, without the trailing newline.
-	Ask(prompt string) (string, error)
+	// If ctx is done before the user enters a line, Ask stops waiting and returns ctx.Err().
+	Ask(ctx context.Context, prompt string) (string, error)
 
 	// AskSecret is like Ask, but the input is not echoed back to the user.
 	// Use it for sensitive input such as passwords and tokens.
-	AskSecret(prompt string) (string, error)
+	AskSecret(ctx context.Context, prompt string) (string, error)
 }
 
 // NewTerminalAsker returns an Asker that reads from the standard input and writes to the standard output.
@@ -32,6 +34,8 @@ type Asker interface {
 // Otherwise, such as when the input is piped, it reads the input as is.
 //
 // If the user sends an interrupt signal (e.g. Ctrl+C) while being asked, Ask and AskSecret return an error.
+// If the context is done while being asked, they return the context error.
+// In both cases, the terminal is restored, and a line the user enters afterwards goes to the next prompt.
 func NewTerminalAsker() Asker {
 	return newAsker(os.Stdin, os.Stdout)
 }
@@ -96,15 +100,19 @@ func (a *asker) Output(message string) {
 	_, _ = fmt.Fprintln(a.out, message)
 }
 
-func (a *asker) Ask(prompt string) (string, error) {
-	return a.ask(prompt, false)
+func (a *asker) Ask(ctx context.Context, prompt string) (string, error) {
+	return a.ask(ctx, prompt, false)
 }
 
-func (a *asker) AskSecret(prompt string) (string, error) {
-	return a.ask(prompt, true)
+func (a *asker) AskSecret(ctx context.Context, prompt string) (string, error) {
+	return a.ask(ctx, prompt, true)
 }
 
-func (a *asker) ask(prompt string, secret bool) (string, error) {
+func (a *asker) ask(ctx context.Context, prompt string, secret bool) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
 	a.Lock()
 	defer a.Unlock()
 
@@ -144,6 +152,13 @@ func (a *asker) ask(prompt string, secret bool) (string, error) {
 		_, _ = fmt.Fprintln(a.out)
 
 		return "", errors.New("interrupted")
+
+	case <-ctx.Done():
+		// Same as an interrupt: the read is left pending, and the next prompt receives its result.
+		// End the prompt line, so the next output starts on a new line.
+		_, _ = fmt.Fprintln(a.out)
+
+		return "", ctx.Err()
 	}
 }
 

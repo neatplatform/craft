@@ -2,6 +2,7 @@
 //
 // Annotate struct fields with the ask struct tag and pass a pointer to the struct to [Ask].
 // Each tagged field is presented to the user, who can choose to enter a new value for it.
+// Ask takes a [context.Context], and stops when it is done, even while waiting for the user's input.
 //
 // # The ask Tag
 //
@@ -45,6 +46,7 @@
 package askit
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -93,10 +95,13 @@ const (
 // so an invalid tag never leaves the struct partially filled in.
 // A field is only changed once the value entered for it is valid.
 //
+// Ask stops when ctx is done  and returns ctx.Err().
+// Fields already set keep their new values.
+//
 // Ask returns an error if s is not a pointer to a struct, if an ask tag has an unknown kind,
 // if reading from asker fails, or if an entered value is invalid for its field.
 // An error for an invalid value wraps the underlying error, which can be inspected with [errors.As].
-func Ask(s any, asker Asker) error {
+func Ask(ctx context.Context, s any, asker Asker) error {
 	v, err := rflct.IsStructPtr(s)
 	if err != nil {
 		return err
@@ -108,7 +113,10 @@ func Ask(s any, asker Asker) error {
 	}
 
 	return iterateOnFields("", v, func(f fieldSpec) error {
-		return askForField(f, asker)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return askForField(ctx, f, asker)
 	})
 }
 
@@ -199,7 +207,7 @@ func isKindSupported(kind string) bool {
 	}
 }
 
-func askForField(f fieldSpec, asker Asker) error {
+func askForField(ctx context.Context, f fieldSpec, asker Asker) error {
 	asker.Output(f.Name)
 
 	if !f.Value.IsZero() {
@@ -210,7 +218,7 @@ func askForField(f fieldSpec, asker Asker) error {
 		}
 	}
 
-	ans, err := asker.Ask("  • Would you like to enter a value [y/N]?")
+	ans, err := asker.Ask(ctx, "  • Would you like to enter a value [y/N]?")
 	if err != nil {
 		return err
 	}
@@ -233,7 +241,7 @@ func askForField(f fieldSpec, asker Asker) error {
 		askFunc = asker.AskSecret
 	}
 
-	val, err := askFunc(prompt)
+	val, err := askFunc(ctx, prompt)
 	if err != nil {
 		return err
 	}

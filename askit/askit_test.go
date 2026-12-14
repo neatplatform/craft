@@ -1,6 +1,7 @@
 package askit
 
 import (
+	"context"
 	"errors"
 	"net/url"
 	"reflect"
@@ -89,6 +90,7 @@ func TestAsk(t *testing.T) {
 
 	tests := []struct {
 		name          string
+		ctx           context.Context
 		s             any
 		asker         Asker
 		expectedError string
@@ -96,18 +98,21 @@ func TestAsk(t *testing.T) {
 	}{
 		{
 			name:          "NonStruct",
+			ctx:           context.Background(),
 			s:             new(string),
 			asker:         nil,
 			expectedError: "non-struct type: you should pass a pointer to a struct type",
 		},
 		{
 			name:          "NonPointer",
+			ctx:           context.Background(),
 			s:             rflct.Flags{},
 			asker:         nil,
 			expectedError: "non-pointer type: you should pass a pointer to a struct type",
 		},
 		{
 			name: "InvalidKind",
+			ctx:  context.Background(),
 			s: &struct {
 				Name  string `ask:"any, your name"`
 				Token string `ask:"secrte, access token"`
@@ -117,6 +122,7 @@ func TestAsk(t *testing.T) {
 		},
 		{
 			name: "Success_WithOldValues",
+			ctx:  context.Background(),
 			s:    flags,
 			asker: &SpyAsker{
 				AskCalls: []AskCall{
@@ -186,6 +192,7 @@ func TestAsk(t *testing.T) {
 		},
 		{
 			name: "Success_WithNewValues",
+			ctx:  context.Background(),
 			s:    &rflct.Flags{},
 			asker: &SpyAsker{
 				AskCalls: []AskCall{
@@ -257,7 +264,7 @@ func TestAsk(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := Ask(tc.s, tc.asker)
+			err := Ask(tc.ctx, tc.s, tc.asker)
 
 			if tc.expectedError == "" {
 				assert.NoError(t, err)
@@ -269,10 +276,51 @@ func TestAsk(t *testing.T) {
 		})
 	}
 
+	t.Run("ContextAlreadyDone", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		s := &struct {
+			Name string `ask:"any"`
+		}{
+			Name: "Jane",
+		}
+
+		// SpyAsker panics if asked, so nothing is prompted.
+		err := Ask(ctx, s, &SpyAsker{})
+
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.Equal(t, "Jane", s.Name)
+	})
+
+	t.Run("ContextDoneWhileReading", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		s := &struct {
+			Name  string `ask:"any"`
+			Email string `ask:"any"`
+		}{}
+
+		// The context is canceled while the value of First is entered, so Last is never asked.
+		asker := &SpyAsker{
+			AskCalls: []AskCall{
+				{OutValue: "y"},
+				{Hook: cancel, OutValue: "Jane"},
+			},
+		}
+
+		err := Ask(ctx, s, asker)
+
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.Equal(t, "Jane", s.Name)
+		assert.Empty(t, s.Email)
+	})
+
 	t.Run("NilStructPointer", func(t *testing.T) {
 		s := &pointerInfo{}
 
-		err := Ask(s, &SpyAsker{})
+		err := Ask(context.Background(), s, &SpyAsker{})
 
 		assert.NoError(t, err)
 		assert.Equal(t, &pointerInfo{}, s)
@@ -299,7 +347,7 @@ func TestAsk(t *testing.T) {
 			},
 		}
 
-		err := Ask(s, asker)
+		err := Ask(context.Background(), s, asker)
 
 		assert.NoError(t, err)
 		assert.Equal(t, expectedContact, s.Contact)
@@ -560,6 +608,7 @@ func TestAskForField(t *testing.T) {
 
 	tests := []struct {
 		name          string
+		ctx           context.Context
 		f             fieldSpec
 		asker         Asker
 		expectedError string
@@ -567,6 +616,7 @@ func TestAskForField(t *testing.T) {
 	}{
 		{
 			name: "Ask_ConfirmFails",
+			ctx:  context.Background(),
 			f: fieldSpec{
 				Value:       reflect.ValueOf(&id).Elem(),
 				Name:        "ID",
@@ -583,6 +633,7 @@ func TestAskForField(t *testing.T) {
 		},
 		{
 			name: "Ask_ConfirmNo",
+			ctx:  context.Background(),
 			f: fieldSpec{
 				Value:       reflect.ValueOf(&id).Elem(),
 				Name:        "ID",
@@ -599,6 +650,7 @@ func TestAskForField(t *testing.T) {
 		},
 		{
 			name: "Ask_InputFails",
+			ctx:  context.Background(),
 			f: fieldSpec{
 				Value:       reflect.ValueOf(&id).Elem(),
 				Name:        "ID",
@@ -616,6 +668,7 @@ func TestAskForField(t *testing.T) {
 		},
 		{
 			name: "AskSecret_InputFails",
+			ctx:  context.Background(),
 			f: fieldSpec{
 				Value:       reflect.ValueOf(&token).Elem(),
 				Name:        "Token",
@@ -635,6 +688,7 @@ func TestAskForField(t *testing.T) {
 		},
 		{
 			name: "SetValueFails",
+			ctx:  context.Background(),
 			f: fieldSpec{
 				Value:       reflect.ValueOf(&id).Elem(),
 				Name:        "ID",
@@ -652,6 +706,7 @@ func TestAskForField(t *testing.T) {
 		},
 		{
 			name: "InvalidEmail",
+			ctx:  context.Background(),
 			f: fieldSpec{
 				Value:       reflect.ValueOf(&email).Elem(),
 				Name:        "Email",
@@ -670,6 +725,7 @@ func TestAskForField(t *testing.T) {
 		},
 		{
 			name: "InvalidEmail_DisplayName",
+			ctx:  context.Background(),
 			f: fieldSpec{
 				Value:       reflect.ValueOf(&email).Elem(),
 				Name:        "Email",
@@ -688,6 +744,7 @@ func TestAskForField(t *testing.T) {
 		},
 		{
 			name: "Success_Email",
+			ctx:  context.Background(),
 			f: fieldSpec{
 				Value:       reflect.ValueOf(&email).Elem(),
 				Name:        "Email",
@@ -705,6 +762,7 @@ func TestAskForField(t *testing.T) {
 		},
 		{
 			name: "Success_ClearValue",
+			ctx:  context.Background(),
 			f: fieldSpec{
 				Value:       reflect.ValueOf(&email).Elem(),
 				Name:        "Email",
@@ -724,7 +782,7 @@ func TestAskForField(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := askForField(tc.f, tc.asker)
+			err := askForField(tc.ctx, tc.f, tc.asker)
 
 			if tc.expectedError == "" {
 				assert.NoError(t, err)
@@ -846,15 +904,18 @@ type (
 
 type (
 	AskCall struct {
-		InPrompt string
-		OutValue string
-		OutError error
+		InContext context.Context
+		InPrompt  string
+		Hook      func()
+		OutValue  string
+		OutError  error
 	}
 
 	AskSecretCall struct {
-		InPrompt string
-		OutValue string
-		OutError error
+		InContext context.Context
+		InPrompt  string
+		OutValue  string
+		OutError  error
 	}
 
 	SpyAsker struct {
@@ -870,7 +931,7 @@ func (s *SpyAsker) Output(message string) {
 	// no-op
 }
 
-func (s *SpyAsker) Ask(prompt string) (string, error) {
+func (s *SpyAsker) Ask(ctx context.Context, prompt string) (string, error) {
 	if s.AskIndex >= len(s.AskCalls) {
 		panic("Ask called more times than expected")
 	}
@@ -878,12 +939,17 @@ func (s *SpyAsker) Ask(prompt string) (string, error) {
 	i := s.AskIndex
 	s.AskIndex++
 
+	s.AskCalls[i].InContext = ctx
 	s.AskCalls[i].InPrompt = prompt
+
+	if s.AskCalls[i].Hook != nil {
+		s.AskCalls[i].Hook()
+	}
 
 	return s.AskCalls[i].OutValue, s.AskCalls[i].OutError
 }
 
-func (s *SpyAsker) AskSecret(prompt string) (string, error) {
+func (s *SpyAsker) AskSecret(ctx context.Context, prompt string) (string, error) {
 	if s.AskSecretIndex >= len(s.AskSecretCalls) {
 		panic("AskSecret called more times than expected")
 	}
@@ -891,6 +957,7 @@ func (s *SpyAsker) AskSecret(prompt string) (string, error) {
 	i := s.AskSecretIndex
 	s.AskSecretIndex++
 
+	s.AskSecretCalls[i].InContext = ctx
 	s.AskSecretCalls[i].InPrompt = prompt
 
 	return s.AskSecretCalls[i].OutValue, s.AskSecretCalls[i].OutError
