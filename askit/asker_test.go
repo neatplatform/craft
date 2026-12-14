@@ -170,7 +170,9 @@ func TestAsker(t *testing.T) {
 		f, err := os.CreateTemp(t.TempDir(), "input")
 		assert.NoError(t, err)
 
-		defer f.Close()
+		defer func() {
+			_ = f.Close()
+		}()
 
 		_, err = f.WriteString("y\nalice\nsecret\n")
 		assert.NoError(t, err)
@@ -230,8 +232,8 @@ func TestAsker(t *testing.T) {
 	t.Run("Interrupted", func(t *testing.T) {
 		// A pipe blocks the read until something is written, so the prompt waits for input.
 		r, w := io.Pipe()
-		defer r.Close()
-		defer w.Close()
+		defer r.Close() //nolint:errcheck
+		defer w.Close() //nolint:errcheck
 
 		buf := new(bytes.Buffer)
 		a := newAsker(r, buf)
@@ -263,8 +265,8 @@ func TestAsker(t *testing.T) {
 
 	t.Run("ContextTimedOut", func(t *testing.T) {
 		r, w := io.Pipe()
-		defer r.Close()
-		defer w.Close()
+		defer r.Close() //nolint:errcheck
+		defer w.Close() //nolint:errcheck
 
 		buf := new(bytes.Buffer)
 		a := newAsker(r, buf)
@@ -295,8 +297,8 @@ func TestAsker(t *testing.T) {
 	t.Run("ContextDoneWhileReading", func(t *testing.T) {
 		// A pipe blocks the read until something is written, so the prompt waits for input.
 		r, w := io.Pipe()
-		defer r.Close()
-		defer w.Close()
+		defer r.Close() //nolint:errcheck
+		defer w.Close() //nolint:errcheck
 
 		buf := new(bytes.Buffer)
 		a := newAsker(r, buf)
@@ -315,8 +317,8 @@ func TestAsker(t *testing.T) {
 
 	t.Run("ContextDoneWhileReadingSecret", func(t *testing.T) {
 		r, w := io.Pipe()
-		defer r.Close()
-		defer w.Close()
+		defer r.Close() //nolint:errcheck
+		defer w.Close() //nolint:errcheck
 
 		buf := new(bytes.Buffer)
 		a := newAsker(r, buf)
@@ -352,7 +354,10 @@ func TestDisableEcho(t *testing.T) {
 		if err != nil {
 			t.Skipf("skipping: no controlling terminal: %v", err)
 		}
-		defer tty.Close()
+
+		defer func() {
+			_ = tty.Close()
+		}()
 
 		restore, err := disableEcho(tty.Fd())
 		assert.NoError(t, err)
@@ -366,8 +371,10 @@ func TestDisableEcho(t *testing.T) {
 		r, w, err := os.Pipe()
 		assert.NoError(t, err)
 
-		defer r.Close()
-		defer w.Close()
+		defer func() {
+			_ = r.Close()
+			_ = w.Close()
+		}()
 
 		restore, err := disableEcho(r.Fd())
 		assert.Error(t, err)
