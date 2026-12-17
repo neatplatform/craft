@@ -13,7 +13,7 @@ and checking exit codes all require boilerplate that obscures what your code is 
 
 This package wraps that complexity behind a clean, minimal API so a shell command is a single readable line.
 It also introduces `RunnerFunc`, a function type that lets you build pre-configured,
-injectable command runners and swap them out for mocks in unit tests with no extra interfaces required.
+injectable command runners and swap them out for *stubs* in unit tests with no extra interfaces required.
 
 ## Quick Start
 
